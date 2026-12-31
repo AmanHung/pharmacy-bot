@@ -37,3 +37,14 @@ test('拒絕無效公告截止日期', () => {
     error: 'invalid-notice-deadline',
   });
 });
+
+test('僅辨識明確公告期限，模糊日期保留待確認', () => {
+  const posted = Date.parse('2026-10-01T00:00:00Z');
+  const expiry = Date.parse('2026-10-20T15:59:59.999Z');
+  for (const content of ['公告 10/20 前完成報名', '截止日：2026/10/20', '有效至 2026年10月20日']) {
+    assert.equal(extractNoticeDeadline(content, posted).expiresAt, expiry);
+  }
+  for (const content of ['10/20 活動公告', '長期調劑規定', '10/20 前登記，10/25 前繳費', '2/30 前完成', '115/10/20 前完成', '1/3 前完成']) {
+    assert.equal(extractNoticeDeadline(content, posted).expiresAt, null, content);
+  }
+});

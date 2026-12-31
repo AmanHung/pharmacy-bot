@@ -121,6 +121,9 @@ function createLiffRouter({
     try {
       const scope = getScope(request);
       const currentTime = Date.now();
+      if (typeof repository.archiveExpiredNoticeRecords === 'function') {
+        await repository.archiveExpiredNoticeRecords(scope, currentTime);
+      }
       if (typeof repository.removeExpiredEducationRecords === 'function') {
         await repository.removeExpiredEducationRecords(scope, currentTime, {
           onRemove: (record) => deleteRecordImage(scope, record),

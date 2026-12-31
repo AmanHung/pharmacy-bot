@@ -1,6 +1,7 @@
 const { toFirebaseScopeKey } = require('./scope');
 const { createSearchTerms, normalizeSearchText } = require('./search');
 const { shouldPreserveRecordImages } = require('./image-storage');
+const { extractNoticeDeadline } = require('./deadlines');
 
 const MAX_QUERY_CANDIDATES = 100;
 
@@ -134,6 +135,45 @@ function createRecordRepository(database, { drugAliases = [] } = {}) {
     return removedRecords.length;
   }
 
+  async function archiveExpiredNoticeRecords(scope, activeAt) {
+    function expiry(record) {
+      if (!record || record.category !== 'notice' || record.status !== 'open' ||
+          shouldPreserveRecordImages(record) || record.autoArchiveExempt) return null;
+      const deadline = record.expiresAt || (record.createdAt
+        ? extractNoticeDeadline(record.content, record.createdAt).expiresAt
+        : null);
+      return Number.isFinite(deadline) && deadline < activeAt ? deadline : null;
+    }
+    const snapshot = await recordsRef(scope).once('value');
+    const keys = [];
+    snapshot.forEach((child) => {
+      if (expiry(child.val()) !== null) keys.push(child.key);
+    });
+    let count = 0;
+    for (const key of keys) {
+      // Recheck inside a transaction to protect concurrent edits, restores and SOP conversion.
+      const result = await recordsRef(scope).child(key).transaction((record) => {
+        // A cold Firebase cache starts at null. Ask the server to compare
+        // against null and retry with its current value, never recreate a deleted record.
+        if (record === null) return null;
+        const expiresAt = expiry(record);
+        if (expiresAt === null) return undefined;
+        return {
+          ...record,
+          expiresAt,
+          status: 'completed',
+          completionReason: 'expired-notice',
+          completedAt: activeAt,
+          completedByUserId: 'system',
+          completedByName: '系統（公告到期自動下架）',
+          updatedAt: activeAt,
+        };
+      });
+      if (result.committed && result.snapshot.exists()) count += 1;
+    }
+    return count;
+  }
+
   async function listRecords(scope, filters = {}) {
     const snapshot = await recordsRef(scope)
       .orderByChild('createdAt')
@@ -155,6 +195,7 @@ function createRecordRepository(database, { drugAliases = [] } = {}) {
       .filter(
         (record) =>
           filters.activeAt === undefined ||
+          (record.category === 'notice' && (shouldPreserveRecordImages(record) || record.autoArchiveExempt)) ||
           !record.expiresAt ||
           record.expiresAt >= filters.activeAt,
       )
@@ -351,6 +392,9 @@ function createRecordRepository(database, { drugAliases = [] } = {}) {
       restoredByUserId: restoration.restoredByUserId,
       restoredByName: restoration.restoredByName,
       updatedAt: restoration.restoredAt,
+      ...(match.record.completionReason === 'expired-notice'
+        ? { expiresAt: null, autoArchiveExempt: true, completionReason: null }
+        : {}),
     };
     await recordsRef(scope).child(match.key).update(updates);
     return {
@@ -408,6 +452,7 @@ function createRecordRepository(database, { drugAliases = [] } = {}) {
   }
 
   return {
+    archiveExpiredNoticeRecords,
     completeHandoverBySourceMessageId,
     completeRecord,
     getImageSetReferences,

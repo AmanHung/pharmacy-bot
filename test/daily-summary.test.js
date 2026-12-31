@@ -161,10 +161,15 @@ test('沒有未處理交班時只推播當天課程', async () => {
 
 test('沒有交班且課程不在當天時完全不推播', async () => {
   let pushCount = 0;
+  let archivedAt;
   const sender = createDailySummarySender({
     groupId: 'G-PRODUCTION',
     now: () => Date.parse('2026-07-24T00:00:00.000Z'),
     repository: {
+      async archiveExpiredNoticeRecords(scope, activeAt) {
+        assert.deepEqual(scope, {type: 'group', id: 'G-PRODUCTION'});
+        archivedAt = activeAt;
+      },
       async listRecords(_scope, filters) {
         return filters.category === 'handover' ? [] : [
       {
@@ -185,6 +190,7 @@ test('沒有交班且課程不在當天時完全不推播', async () => {
 
   assert.equal((await sender()).status, 'skipped');
   assert.equal(pushCount, 0);
+  assert.equal(archivedAt, Date.parse('2026-07-24T00:00:00.000Z'));
   assert.deepEqual(buildDailyMessages([], [], Date.now()), []);
 });
 

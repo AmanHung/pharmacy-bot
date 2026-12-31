@@ -73,8 +73,11 @@ function createApplication() {
     removeExpiredHistory:
       config.liffGroupId &&
       typeof repository.removeCompletedRecordsBefore === 'function'
-        ? () =>
-            repository.removeCompletedRecordsBefore(
+        ? async () => {
+            await repository.archiveExpiredNoticeRecords(
+              { type: 'group', id: config.liffGroupId }, Date.now(),
+            );
+            return repository.removeCompletedRecordsBefore(
               { type: 'group', id: config.liffGroupId },
               Date.now() - HISTORY_RETENTION_MS,
               {
@@ -111,7 +114,8 @@ function createApplication() {
                   );
                 },
               },
-            )
+            );
+          }
         : null,
   });
 }

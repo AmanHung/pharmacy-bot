@@ -7,14 +7,42 @@ function taipeiEndOfDay(year, month, day) {
   return Date.UTC(year, month - 1, day, 15, 59, 59, 999);
 }
 
-function extractNoticeDeadline(content) {
+function inferNoticeDeadline(content, referenceTimestamp) {
+  // Only an explicit deadline phrase qualifies; ordinary event dates are not deadlines.
+  const date = '(?<![\\d年/.-])(?:(\\d{4})[年/.-])?(\\d{1,2})[月/.-](\\d{1,2})(?:日|號)?(?!\\d)';
+  const patterns = [
+    new RegExp(date + '\\s*(?:前|以前|之前|截止|止)', 'gu'),
+    new RegExp('(?:截止(?:日期|日|時間)?|期限|到期(?:日)?|有效至|截至)\\s*[：:]?\\s*' + date, 'gu'),
+  ];
+  const candidates = new Set();
+  for (const pattern of patterns) {
+    for (const match of String(content || '').matchAll(pattern)) {
+      const year = match[1] ? Number(match[1]) :
+        new Date(referenceTimestamp + 8 * 60 * 60 * 1000).getUTCFullYear();
+      const month = Number(match[2]);
+      const day = Number(match[3]);
+      const check = new Date(Date.UTC(year, month - 1, day));
+      if (check.getUTCFullYear() !== year || check.getUTCMonth() !== month - 1 || check.getUTCDate() !== day) {
+        return null;
+      }
+      const deadline = taipeiEndOfDay(year, month, day);
+      // A yearless date preceding publication may mean next year or stale text; leave it for review.
+      if (!match[1] && deadline < referenceTimestamp) return null;
+      candidates.add(deadline);
+    }
+  }
+  // Multiple different deadlines need human review rather than guessing which controls expiry.
+  return candidates.size === 1 ? [...candidates][0] : null;
+}
+
+function extractNoticeDeadline(content, referenceTimestamp = Date.now()) {
   const text = String(content || '').trim();
   const match = text.match(NOTICE_DEADLINE_PATTERN);
 
   if (!match) {
     return text.includes(NOTICE_DEADLINE_MARKER)
       ? { error: 'invalid-notice-deadline' }
-      : { content: text, expiresAt: null };
+      : { content: text, expiresAt: inferNoticeDeadline(text, referenceTimestamp) };
   }
 
   const year = Number(match[1]);

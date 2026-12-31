@@ -232,6 +232,9 @@ function createEventHandler({
 
   async function queryRecords(event, scope, command, page = 0) {
     const currentTime = event.timestamp || now();
+    if (typeof repository.archiveExpiredNoticeRecords === 'function') {
+      await repository.archiveExpiredNoticeRecords(scope, currentTime);
+    }
     if (
       command.category === 'education' &&
       typeof repository.removeExpiredEducationRecords === 'function'
@@ -432,7 +435,7 @@ function createEventHandler({
       let content = command.content;
       let expiresAt = null;
       if (command.category === 'notice') {
-        const deadline = extractNoticeDeadline(command.content);
+        const deadline = extractNoticeDeadline(command.content, createdAt);
         if (deadline.error || !deadline.content) {
           return reply(
             event,

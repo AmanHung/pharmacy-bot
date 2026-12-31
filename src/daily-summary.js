@@ -112,6 +112,9 @@ function createDailySummarySender({
     const currentTime = now();
     const dateKey = getTaipeiDateKey(currentTime);
     const scope = { type: 'group', id: groupId };
+    if (typeof repository.archiveExpiredNoticeRecords === 'function') {
+      await repository.archiveExpiredNoticeRecords(scope, currentTime);
+    }
     const handoverRecords = await repository.listRecords(scope, {
       category: 'handover',
       activeAt: currentTime,
